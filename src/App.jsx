@@ -69,7 +69,7 @@ export default function App() {
   const [todayLogs, setTodayLogs] = useState(defaultLogs);
   const [tab, setTab] = useState("today");
   const [authMode, setAuthMode] = useState("login");
-  const [form, setForm] = useState({ name: "", email: "", password: "", team: "Workshop", code: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", team: "", code: "" });
   const [settings, setSettings] = useState(() => getStored("mh_settings", {
     company: "Workplace Challenge Demo",
     title: "Biggest Loser With a Twist",
@@ -726,7 +726,7 @@ export default function App() {
       let profile = user;
       if (!profile) {
         const name = email.split("@")[0];
-        const payload = { id: authUser.id, email, name, Team: "Office", role: "employee" };
+        const payload = { id: authUser.id, email, name, Team: null, role: "employee" };
 
         const { data: insertData, error: insertError } = await supabase
           .from("Users")
@@ -786,9 +786,6 @@ export default function App() {
     setSignupTeams(teams);
 
     // Set default team if current selection is not valid
-    if (!teams.includes(form.team)) {
-      setForm({ ...form, team: teams[0] });
-    }
   }
 
   async function signup(event) {
@@ -864,7 +861,7 @@ export default function App() {
       }
 
       if (!existingUser) {
-        const payload = { id: userId, email: email, name, Team: form.team, role: "employee", company_id: companyRecord.id, is_active: true };
+        const payload = { id: userId, email: email, name, Team: null, role: "employee", company_id: companyRecord.id, is_active: true };
 
         const { data: insertData, error: insertError } = await supabase
           .from("Users")
@@ -1562,9 +1559,6 @@ export default function App() {
 
               {authMode === "signup" && (
                 <>
-                  <select className="w-full rounded-2xl border p-4 font-semibold" value={form.team} onChange={(event) => setForm({ ...form, team: event.target.value })}>
-                    {signupTeams.map(team => <option key={team}>{team}</option>)}
-                  </select>
                   <input className="w-full rounded-2xl border p-4 font-semibold" placeholder="Enter join code" value={form.code} onChange={(event) => { const code = event.target.value.toUpperCase(); setForm({ ...form, code }); loadTeamsForJoinCode(code); }} />
                   {authError && authMode === "signup" && (
                     <div className="rounded-2xl bg-red-50 p-4 text-sm font-semibold text-red-700">{authError}</div>
@@ -1589,7 +1583,7 @@ export default function App() {
           <div className="flex items-start justify-between gap-4">
               <div className="mb-3 inline-flex rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-black uppercase text-emerald-200">Manual Handling NZ Challenge Platform</div>
               <h1 className="text-4xl font-black leading-none md:text-6xl">{runtimeSettings.title}</h1>
-              <p className="mt-4 max-w-2xl text-slate-300">Welcome, {currentUser.name}. {challengeLive ? "Log healthy habits and help your team climb the leaderboard." : "This challenge is currently read-only."}</p>
+              <p className="mt-4 max-w-2xl text-slate-300">Welcome, {currentUser.name}. {challengeLive ? "Log healthy habits and climb the leaderboard." : "This challenge is currently read-only."}</p>
             <button onClick={logout} className="rounded-2xl bg-white/10 px-4 py-3 font-black">Logout</button>
           </div>
         </header>
@@ -1609,7 +1603,6 @@ export default function App() {
                 <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Today</div><div className="text-3xl font-black text-emerald-600">{todayPoints} pts</div></div>
                 <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Habits</div><div className="text-3xl font-black">{completedHabits}/5</div></div>
                 <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Status</div><div className="text-2xl font-black">{challengeStatusMessage || (challengeLive ? "Active" : "Paused")}</div></div>
-                <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Team</div><div className="text-2xl font-black">{currentUser.team || currentUser.Team}</div></div>
                 <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Streak</div><div className="text-2xl font-black">{currentStreak} days</div></div>
                 <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Completed days</div><div className="text-2xl font-black">{totalDaysCompleted}</div></div>
                 <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Weekly %</div><div className="text-2xl font-black">{weeklyCompletion}%</div></div>
@@ -1655,24 +1648,11 @@ export default function App() {
           {tab === "leaderboard" && (
             <section>
               <h2 className="mb-4 text-3xl font-black">Leaderboard</h2>
-              <div className="mb-6 rounded-3xl bg-white p-5 shadow-sm">
-                <h3 className="mb-3 text-xl font-black">Team leaderboard</h3>
-                <div className="grid gap-3 md:grid-cols-4">
-                  {teamLeaderboard.map((team, index) => (
-                    <div key={team.team} className="rounded-2xl bg-slate-50 p-4">
-                      <div className="text-sm font-black uppercase text-slate-400">#{index + 1}</div>
-                      <div className="text-xl font-black">{team.team}</div>
-                      <div className="text-2xl font-black text-emerald-600">{team.total}</div>
-                      <div className="text-xs font-bold text-slate-400">team points</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
               <div className="overflow-hidden rounded-3xl bg-white shadow-sm">
                 {leaderboard.map((user, index) => (
                   <div key={user.id} className="flex items-center gap-4 border-b p-4 last:border-b-0">
                     <div className="grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 font-black">{index + 1}</div>
-                    <div className="flex-1"><div className="font-black">{user.name}</div><div className="text-sm font-semibold text-slate-500">{user.team} · today +{user.todayPoints}</div></div>
+                    <div className="flex-1"><div className="font-black">{user.name}</div><div className="text-sm font-semibold text-slate-500">today +{user.todayPoints}</div></div>
                     <div className="text-right"><div className="text-2xl font-black text-emerald-600">{user.points}</div><div className="text-xs font-bold text-slate-400">points</div></div>
                   </div>
                 ))}
@@ -1717,26 +1697,15 @@ export default function App() {
                 <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Active users</div><div className="text-3xl font-black">{activeUsersCount}</div></div>
                 <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Total points logged</div><div className="text-3xl font-black">{totalPointsLogged}</div></div>
                 <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Habits today</div><div className="text-3xl font-black">{todayHabitsSubmitted}</div></div>
-                <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Number of teams</div><div className="text-3xl font-black">{teamCount}</div></div>
-                <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="text-sm font-black uppercase text-slate-400">Top team</div><div className="text-3xl font-black">{topTeam}</div></div>
               </div>
               <div className="mt-6 rounded-3xl bg-white p-5 shadow-sm">
                 <h3 className="mb-4 text-xl font-black">Employee management</h3>
-                <div className="mb-4 flex flex-wrap items-center gap-3">
-                  <label className="text-sm font-bold text-slate-700">Filter team:</label>
-                  <select className="rounded-2xl border p-3 text-sm" value={teamFilter} onChange={(event) => setTeamFilter(event.target.value)}>
-                    {teamOptions.map((team) => (
-                      <option key={team} value={team}>{team}</option>
-                    ))}
-                  </select>
-                </div>
                 <div className="overflow-x-auto">
                   <table className="min-w-full text-left text-sm text-slate-700">
                     <thead>
                       <tr>
                         <th className="border-b border-slate-200 px-4 py-3">Name</th>
                         <th className="border-b border-slate-200 px-4 py-3">Email</th>
-                        <th className="border-b border-slate-200 px-4 py-3">Team</th>
                         <th className="border-b border-slate-200 px-4 py-3">Role</th>
                         <th className="border-b border-slate-200 px-4 py-3">Total points</th>
                         <th className="border-b border-slate-200 px-4 py-3">Today points</th>
@@ -1750,7 +1719,6 @@ export default function App() {
                         <tr key={user.id} className="border-b border-slate-100">
                           <td className="px-4 py-3 font-black">{user.name}</td>
                           <td className="px-4 py-3 text-slate-500">{user.email}</td>
-                          <td className="px-4 py-3 flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: user.teamColor }} />{user.team}</td>
                           <td className="px-4 py-3">{user.role}</td>
                           <td className="px-4 py-3 font-black">{user.totalPoints}</td>
                           <td className="px-4 py-3">{user.todayPoints}</td>
@@ -1766,18 +1734,6 @@ export default function App() {
                       ))}
                     </tbody>
                   </table>
-                </div>
-              </div>
-              <div className="mt-6 rounded-3xl bg-white p-5 shadow-sm">
-                <h3 className="mb-4 text-xl font-black">Team breakdown</h3>
-                <div className="grid gap-3 md:grid-cols-4">
-                  {teamTotals.map((team) => (
-                    <div key={team.team} className="rounded-2xl bg-slate-50 p-4">
-                      <div className="font-black">{team.team}</div>
-                      <div className="mt-2 text-3xl font-black text-emerald-600">{team.total}</div>
-                      <div className="text-xs font-bold text-slate-400">{team.count} users · avg {team.average}</div>
-                    </div>
-                  ))}
                 </div>
               </div>
               <div className="mt-6 rounded-3xl bg-white p-5 shadow-sm">
