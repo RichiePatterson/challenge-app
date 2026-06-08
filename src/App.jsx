@@ -1,5 +1,9 @@
 import React, { useMemo, useState, useEffect } from "react";
 import { supabase } from "./supabase";
+import { ENABLE_V2_FEATURES } from "./lib/v2config";
+import ChallengeAdmin from "./components/ChallengeAdmin";
+import WeeklyAwards from "./components/WeeklyAwards";
+import BannerUpload from "./components/BannerUpload";
 
 const initialUsers = [
   { id: 1, name: "Sam", email: "sam@example.com", team: "Workshop", role: "employee", basePoints: 1480 },
@@ -30,6 +34,20 @@ const workouts = [
 const weekPlan = [
   "Kickoff and habits", "Team walk / run", "Nutrition deep-dive", "Team HIIT", "Mid-point scan",
   "Walk / run group", "Mindset and sleep", "Team HIIT", "Final push", "Final scan and prizegiving",
+];
+
+const v2PreviewMockChallenge = {
+  name: "Manual Handling NZ V2 Preview Challenge",
+  joinCode: "V2DEV",
+  startDate: "2026-06-01",
+  endDate: "2026-08-01",
+  status: "preview",
+};
+
+const v2PreviewMockAwards = [
+  { tier: "Bronze", threshold: 3, description: "Complete 3 weekly check-ins." },
+  { tier: "Silver", threshold: 5, description: "Complete 5 weekly check-ins." },
+  { tier: "Gold", threshold: 7, description: "Complete 7 weekly check-ins." },
 ];
 
 function getToday() { return new Date().toISOString().slice(0, 10); }
@@ -671,6 +689,11 @@ export default function App() {
   const filteredEmployeeRows = useMemo(() => {
     return (employeeRows || []).filter((user) => teamFilter === "All" || (user.team || user.Team) === teamFilter);
   }, [employeeRows, teamFilter]);
+
+  const navItems = ["today", "leaderboard", "workouts", "admin", "settings"];
+  if (ENABLE_V2_FEATURES && isAdmin) {
+    navItems.push("v2-preview");
+  }
 
   const recentActivity = useMemo(() => {
     return (pointsData || [])
@@ -1590,8 +1613,13 @@ export default function App() {
 
         <nav className="sticky top-0 z-10 mx-auto -mt-5 flex max-w-3xl justify-center px-4">
           <div className="grid w-full grid-cols-4 rounded-2xl bg-white p-2 shadow-lg md:grid-cols-5">
-            {["today", "leaderboard", "workouts", "admin", "settings"].filter((item) => isAdmin || !["admin", "settings"].includes(item)).map((item) => (
-              <button key={item} onClick={() => setTab(item)} className={`rounded-xl px-2 py-3 text-sm font-black capitalize ${tab === item ? "bg-emerald-500 text-white" : "text-slate-500"}`}>{item}</button>
+            {navItems.filter((item) => {
+              if (item === "v2-preview") return ENABLE_V2_FEATURES && isAdmin;
+              return isAdmin || !["admin", "settings"].includes(item);
+            }).map((item) => (
+              <button key={item} onClick={() => setTab(item)} className={`rounded-xl px-2 py-3 text-sm font-black capitalize ${tab === item ? "bg-emerald-500 text-white" : "text-slate-500"}`}>
+                {item === "v2-preview" ? "V2 Preview" : item}
+              </button>
             ))}
           </div>
         </nav>
@@ -1745,6 +1773,53 @@ export default function App() {
                       <div className="mt-1 text-sm text-slate-500">{item.activity_name} · +{item.points} pts · {new Date(item.created_at).toLocaleString()}</div>
                     </div>
                   ))}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {tab === "v2-preview" && ENABLE_V2_FEATURES && isAdmin && (
+            <section>
+              <div className="mb-5 rounded-3xl bg-emerald-50 p-6 shadow-sm border border-emerald-100">
+                <div className="text-sm font-black uppercase tracking-[0.24em] text-emerald-700">V2 Preview / Development Only</div>
+                <h2 className="mt-3 text-3xl font-black text-slate-900">Hidden V2 QA preview</h2>
+                <p className="mt-2 text-slate-600">This preview is only visible to admins when V2 development mode is enabled. It uses mock data only and does not affect live users.</p>
+              </div>
+              <div className="grid gap-6 lg:grid-cols-3">
+                <div className="col-span-2 space-y-6">
+                  <div className="rounded-3xl bg-white p-6 shadow-sm">
+                    <h3 className="text-xl font-black">Mock challenge details</h3>
+                    <div className="mt-4 rounded-3xl bg-slate-50 p-5">
+                      <div className="text-lg font-black">{v2PreviewMockChallenge.name}</div>
+                      <div className="mt-3 text-sm text-slate-500">Join code: <span className="font-black">{v2PreviewMockChallenge.joinCode}</span></div>
+                      <div className="mt-1 text-sm text-slate-500">Dates: {v2PreviewMockChallenge.startDate} — {v2PreviewMockChallenge.endDate}</div>
+                      <div className="mt-1 text-sm text-slate-500">Status: {v2PreviewMockChallenge.status}</div>
+                    </div>
+                  </div>
+                  <div className="rounded-3xl bg-white p-6 shadow-sm">
+                    <ChallengeAdmin />
+                  </div>
+                </div>
+                <div className="space-y-6">
+                  <div className="rounded-3xl bg-white p-6 shadow-sm">
+                    <h3 className="text-xl font-black">Weekly awards mock</h3>
+                    <div className="mt-4 space-y-3">
+                      {v2PreviewMockAwards.map((award) => (
+                        <div key={award.tier} className="rounded-2xl bg-slate-50 p-4">
+                          <div className="font-black">{award.tier}</div>
+                          <div className="text-sm text-slate-500">{award.description}</div>
+                          <div className="mt-2 text-emerald-600 font-black">Threshold: {award.threshold} check-ins</div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-6">
+                      <WeeklyAwards />
+                    </div>
+                  </div>
+                  <div className="rounded-3xl bg-white p-6 shadow-sm">
+                    <h3 className="text-xl font-black">Banner upload mock</h3>
+                    <BannerUpload />
+                  </div>
                 </div>
               </div>
             </section>
