@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import { supabase } from "./supabase";
 
 const initialUsers = [
@@ -94,6 +94,8 @@ export default function App() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [signupTeams, setSignupTeams] = useState(["Workshop", "Warehouse", "Installers", "Office"]);
   const [activities, setActivities] = useState([]);
+  const [authLoading, setAuthLoading] = useState(false);
+  const authChangePaused = useRef(false);
 
   function clearPasswordResetState() {
     setPasswordResetStage(null);
@@ -178,10 +180,15 @@ export default function App() {
     return userData;
   }
 
-  async function authRequestWithTimeout(requestPromise, timeoutMs = 8000) {
+  async function authRequestWithTimeout(requestPromise, timeoutMs = 30000) {
     let timeoutId;
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error("Auth request timed out")), timeoutMs);
+      timeoutId = setTimeout(() => {
+        if (import.meta.env.DEV) {
+          console.warn("Auth request timed out after", timeoutMs, "ms");
+        }
+        reject(new Error("Auth request timed out"));
+      }, timeoutMs);
     });
     try {
       return await Promise.race([requestPromise, timeoutPromise]);
@@ -373,6 +380,10 @@ export default function App() {
     // Listen for auth changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       console.log("auth state changed", event, session);
+      if (authLoading || authChangePaused.current) {
+        console.log("auth state change ignored during login", event);
+        return;
+      }
       if (session?.user) {
         const user = await loadCurrentUserByEmail(session.user.email);
         if (user?.company_id) {
@@ -691,39 +702,68 @@ export default function App() {
 
   async function login(event) {
     event.preventDefault();
+    if (authLoading) return;
+
+    clearPasswordResetState();
     setAuthError("");
+    setAuthLoading(true);
 
     const email = form.email.trim().toLowerCase();
     const password = form.password.trim();
 
     try {
+      authChangePaused.current = true;
       console.log("login auth start", email);
-      const { data, error } = await authRequestWithTimeout(supabase.auth.signInWithPassword({ email, password }));
-      console.log("login auth end", email, { error });
+      const { data, error } = await authRequestWithTimeout(supabase.auth.signInWithPassword({ email, password }), 30000);
+      console.log("login auth end", email, { error, data });
 
       if (error) {
-        setAuthError(String(error.message || "Login failed."));
+        if (String(error.message || "").toLowerCase().includes("timed out")) {
+          console.warn("login auth timeout", { email });
+          setAuthError("Login is taking longer than expected. Please check your connection and try again.");
+        } else {
+          setAuthError("Login failed. Please check your email and password and try again.");
+        }
         return;
       }
 
       const authUser = data?.user;
       if (!authUser) {
-        setAuthError("Login failed: no user returned.");
+        console.warn("login auth completed without user", { email, data });
+        setAuthError("Login failed. Please try again.");
         return;
       }
 
-      const { data: user, error: lookupError } = await supabase
+      console.log("login auth succeeded", email, authUser.id);
+      console.log("profile load started", email);
+
+      let profile;
+      let lookupError;
+      let userResult;
+
+      ({ data: userResult, error: lookupError } = await supabase
         .from("Users")
         .select("*")
-        .eq("email", email)
-        .maybeSingle();
+        .eq("id", authUser.id)
+        .maybeSingle());
+
+      if (lookupError || !userResult) {
+        console.warn("profile load initial attempt failed", { email, authUser: authUser.id, lookupError, userResult });
+        ({ data: userResult, error: lookupError } = await supabase
+          .from("Users")
+          .select("*")
+          .eq("id", authUser.id)
+          .maybeSingle());
+      }
 
       if (lookupError) {
-        setAuthError(String(lookupError.message));
+        console.error("profile load failed", lookupError);
+        setAuthError("Login succeeded, but your profile could not be loaded. Please refresh or contact support.");
+        setCurrentUser(null);
         return;
       }
 
-      let profile = user;
+      profile = userResult;
       if (!profile) {
         const name = email.split("@")[0];
         const payload = { id: authUser.id, email, name, Team: null, role: "employee" };
@@ -735,24 +775,34 @@ export default function App() {
           .single();
 
         if (insertError) {
-          setAuthError(String(insertError.message));
+          console.error("profile create failed", insertError);
+          setAuthError("Unable to create your profile. Please try again.");
           return;
         }
 
         profile = insertData;
       }
 
-      if (profile?.company_id) {
-        await loadCompanyData(profile.company_id);
-        await loadActivities(profile.company_id);
-      }
-
+      console.log("profile load succeeded", { email, profile });
       setCurrentUser(profile);
       setAuthMode("login");
       setAuthError("");
+
+      if (profile?.company_id) {
+        loadCompanyData(profile.company_id)
+          .then(() => loadActivities(profile.company_id))
+          .catch((backgroundError) => console.error("background company/activity load failed", backgroundError));
+      }
     } catch (error) {
       console.error("Login error", error);
-      setAuthError(String(error?.message || "Login failed. Please try again."));
+      if (String(error?.message || "").toLowerCase().includes("timed out")) {
+        setAuthError("Login is taking longer than expected. Please check your connection and try again.");
+      } else {
+        setAuthError("Login failed. Please try again.");
+      }
+    } finally {
+      authChangePaused.current = false;
+      setAuthLoading(false);
     }
   }
 
@@ -1567,7 +1617,7 @@ export default function App() {
               )}
 
               {passwordResetStage !== "request" && passwordResetStage !== "confirm" && (
-                <button type="button" onClick={(event) => { setAuthError(""); if (authMode === "login") login(event); else signup(event); }} className="w-full rounded-2xl bg-emerald-500 p-4 text-lg font-black text-white">{authMode === "login" ? "Login" : "Join challenge"}</button>
+                <button type="button" disabled={authLoading} onClick={(event) => { setAuthError(""); if (authMode === "login") login(event); else signup(event); }} className={`w-full rounded-2xl p-4 text-lg font-black text-white ${authLoading ? "bg-slate-400 cursor-not-allowed" : "bg-emerald-500"}`}>{authMode === "login" ? (authLoading ? "Logging in..." : "Login") : "Join challenge"}</button>
               )}
             </form>
           </div>
@@ -1590,8 +1640,10 @@ export default function App() {
 
         <nav className="sticky top-0 z-10 mx-auto -mt-5 flex max-w-3xl justify-center px-4">
           <div className="grid w-full grid-cols-4 rounded-2xl bg-white p-2 shadow-lg md:grid-cols-5">
-            {["today", "leaderboard", "workouts", "admin", "settings"].filter((item) => isAdmin || !["admin", "settings"].includes(item)).map((item) => (
-              <button key={item} onClick={() => setTab(item)} className={`rounded-xl px-2 py-3 text-sm font-black capitalize ${tab === item ? "bg-emerald-500 text-white" : "text-slate-500"}`}>{item}</button>
+            {['today', 'leaderboard', 'workouts', 'admin', 'settings'].filter((item) => isAdmin || !["admin", "settings"].includes(item)).map((item) => (
+              <button key={item} onClick={() => setTab(item)} className={`rounded-xl px-2 py-3 text-sm font-black capitalize ${tab === item ? "bg-emerald-500 text-white" : "text-slate-500"}`}>
+                {item}
+              </button>
             ))}
           </div>
         </nav>
@@ -1749,6 +1801,7 @@ export default function App() {
               </div>
             </section>
           )}
+
 
           {tab === "settings" && isAdmin && (
             <section>
